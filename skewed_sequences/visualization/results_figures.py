@@ -25,7 +25,8 @@ has to be typed by hand:
 * ``all``      — everything above for which the inputs exist.
 
 Figures are sized for a 7.0 in text width (3.35 in for a single column) and written as
-PDF (vector, fonts embedded) and 300 dpi PNG. Every interval is a BCa bootstrap interval
+PDF (vector, fonts embedded) and 300 dpi PNG. Text is set in Arial at 8 pt or larger at the
+printed size, the figure rule of PLOS ONE and most journals. Every interval is a BCa bootstrap interval
 of the mean (10,000 resamples, fixed seed) and every headline p-value an exact sign-flip
 permutation test on the seed-paired differences (``skewed_sequences.stats``); the paired
 Wilcoxon signed-rank p is kept next to it. Lower is better for every metric; MASE = 1 is
@@ -39,7 +40,7 @@ from loguru import logger
 import matplotlib
 
 matplotlib.use("Agg")
-from matplotlib import gridspec  # noqa: E402
+from matplotlib import gridspec, patheffects  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
@@ -109,10 +110,35 @@ CMAP_BLUE = LinearSegmentedColormap.from_list(
     "paper_blues", ["#0B3C74", "#1A5EA6", "#5E8FC6", "#A9C4E2", "#E3ECF6"]
 )
 COLUMN_IN, PAGE_IN = 3.35, 7.0
-FONT_STACK = ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"]
+# Journal figure rules (PLOS ONE and most others): text in Arial, between 8 and 12 pt at the
+# printed size. Arial leads the stack, and FS_MIN is the smallest size any text is drawn at.
+FONT_STACK = ["Arial", "Helvetica Neue", "Helvetica", "DejaVu Sans"]
+FS_MIN, FS_LABEL, FS_TITLE = 8.0, 8.5, 9.5
+MINUS = "−"
+
+
+def _signed(v: float, _pos=None) -> str:
+    """Tick label of a signed change: a true minus sign, an explicit plus, and a bare 0."""
+    if abs(v) < 1e-9:
+        return "0"
+    return f"{'+' if v > 0 else MINUS}{abs(v):.0f}"
+
+
+def _font_family() -> str:
+    """The first installed font of ``FONT_STACK`` (Arial wherever the journal rule can be met)."""
+    from matplotlib import font_manager
+
+    for name in FONT_STACK:
+        try:
+            font_manager.findfont(name, fallback_to_default=False)
+            return name
+        except ValueError:
+            continue
+    return "DejaVu Sans"
 
 
 def _style() -> None:
+    family = _font_family()
     plt.rcParams.update(
         {
             "figure.dpi": 300,
@@ -123,13 +149,20 @@ def _style() -> None:
             "ps.fonttype": 42,
             "font.family": "sans-serif",
             "font.sans-serif": FONT_STACK,
-            "font.size": 8,
-            "axes.titlesize": 8.8,
+            # hats and exponents go through mathtext; keep them in the text font, upright
+            "mathtext.fontset": "custom",
+            "mathtext.rm": family,
+            "mathtext.it": f"{family}:italic",
+            "mathtext.bf": f"{family}:bold",
+            "mathtext.default": "regular",
+            "font.size": FS_MIN,
+            "axes.titlesize": FS_TITLE,
             "axes.titleweight": "medium",
-            "axes.labelsize": 8,
-            "xtick.labelsize": 7.2,
-            "ytick.labelsize": 7.2,
-            "legend.fontsize": 7.2,
+            "axes.labelsize": FS_LABEL,
+            "xtick.labelsize": FS_MIN,
+            "ytick.labelsize": FS_MIN,
+            "legend.fontsize": FS_MIN,
+            "legend.title_fontsize": FS_MIN,
             "axes.spines.top": False,
             "axes.spines.right": False,
             "axes.edgecolor": COLOR_FAINT,
@@ -391,23 +424,24 @@ def figure_summary(df: pd.DataFrame, metric: str, out: Path) -> Path:
                 )
             if ref == "best":
                 name = CLASSICAL_LABEL[sub[sub.dataset == ds].iloc[0].reference_loss]
-                ax.annotate(
+                ax.annotate(  # outside the right edge, clear of every whisker
                     name,
-                    (lim, yy),
-                    xytext=(-2, 0),
+                    (1.0, yy),
+                    xycoords=("axes fraction", "data"),
+                    xytext=(5, 0),
                     textcoords="offset points",
-                    ha="right",
+                    ha="left",
                     va="center",
-                    fontsize=6.6,
+                    fontsize=FS_MIN,
                     color=COLOR_MUTED,
-                    zorder=4,
+                    annotation_clip=False,
                 )
         ax.axvline(0, color=COLOR_MUTED, lw=0.8, zorder=1)
         ax.set_xlim(-lim, lim)
         ax.set_title(title, loc="left")
-        ax.set_xlabel("Change in test MASE relative to the baseline (%)")
+        ax.set_xlabel("Change in test MASE (%)")
         ax.grid(axis="y", visible=False)
-        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:+.0f}"))
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_signed))
     axes[0].set_yticks([ypos[d] for d in datasets])
     axes[0].set_yticklabels([DATASET_LABEL[d] for d in datasets])
     axes[0].invert_yaxis()
@@ -419,7 +453,7 @@ def figure_summary(df: pd.DataFrame, metric: str, out: Path) -> Path:
         textcoords="offset points",
         ha="right",
         va="baseline",
-        fontsize=6.6,
+        fontsize=FS_MIN,
         color=COLOR_MUTED,
     )
     handles = [
@@ -436,9 +470,10 @@ def figure_summary(df: pd.DataFrame, metric: str, out: Path) -> Path:
         ncol=4,
         bbox_to_anchor=(0.5, -0.01),
         title="Mean over 10 seed-paired runs, whiskers = 95 % bootstrap CI",
-        title_fontsize=6.8,
+        columnspacing=1.6,
+        handletextpad=0.5,
     )
-    fig.tight_layout(w_pad=1.6, rect=(0, 0.1, 1, 1))
+    fig.tight_layout(w_pad=1.6, rect=(0, 0.11, 1, 1))
     return _save(fig, out)
 
 
@@ -465,12 +500,12 @@ def _loss_panel(ax, rows: pd.DataFrame, metric: str, title: str) -> None:
             ax.plot([xmax - 0.1 * span, xmax], [i, i], color=color, lw=1.4, solid_capstyle="butt")
             ax.annotate(
                 f"{r['mean']:.1f} (off scale)",
-                (xmax, i),
-                xytext=(-2, 0),
+                (xmax - 0.1 * span, i),
+                xytext=(-4, 0),
                 textcoords="offset points",
                 ha="right",
-                va="bottom",
-                fontsize=6.4,
+                va="center",
+                fontsize=FS_MIN,
                 color=COLOR_MUTED,
             )
             continue
@@ -507,7 +542,7 @@ def _loss_panel(ax, rows: pd.DataFrame, metric: str, title: str) -> None:
             (1.0, len(rows) - 0.6),
             xytext=(2, 0),
             textcoords="offset points",
-            fontsize=6.4,
+            fontsize=FS_MIN,
             color=COLOR_MUTED,
         )
 
@@ -529,7 +564,8 @@ def _legend(fig, loc=(0.5, 0.0)):
         ncol=4,
         bbox_to_anchor=loc,
         title="Mean over 10 seed-paired runs, whiskers = 95 % bootstrap CI",
-        title_fontsize=6.8,
+        columnspacing=1.4,
+        handletextpad=0.5,
     )
 
 
@@ -549,10 +585,10 @@ def figure_losses(
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=4))
     for ax in list(axes.flat)[len(present) :]:
         ax.axis("off")
-    bottom = 0.15 if nrows == 1 else 0.075  # room for the legend under one row of panels
+    bottom = 0.17 if nrows == 1 else 0.085  # room for the legend under one row of panels
     fig.tight_layout(h_pad=1.4, w_pad=1.2, rect=(0, bottom, 1, 1 if title is None else 0.96))
     if title:
-        fig.suptitle(title, fontsize=9)
+        fig.suptitle(title, fontsize=FS_TITLE)
     _legend(fig)
     return _save(fig, out)
 
@@ -586,7 +622,9 @@ def figure_grid(df: pd.DataFrame, datasets: list, metric: str, out: Path, ncols:
             for j in range(vals.shape[1]):
                 v = vals[i, j]
                 if not np.isfinite(v):
-                    ax.text(j, i, "—", ha="center", va="center", fontsize=6.5, color=COLOR_MUTED)
+                    ax.text(
+                        j, i, "–", ha="center", va="center", fontsize=FS_MIN, color=COLOR_MUTED
+                    )
                     continue
                 light = (v - vmin) / max(vmax - vmin, 1e-9) > 0.5
                 ax.text(
@@ -595,7 +633,7 @@ def figure_grid(df: pd.DataFrame, datasets: list, metric: str, out: Path, ncols:
                     f"{v:.3f}" if metric != "best_test_smape" else f"{v:.1f}",
                     ha="center",
                     va="center",
-                    fontsize=6.3,
+                    fontsize=FS_MIN,
                     color=COLOR_INK if light else "white",
                     fontweight="bold" if (i, j) == best else "normal",
                 )
@@ -612,11 +650,24 @@ def figure_grid(df: pd.DataFrame, datasets: list, metric: str, out: Path, ncols:
             if k in cls
         ]
         ref = "   ".join(pairs[:2]) + "\n" + "   ".join(pairs[2:])
-        ax.set_title(f"{DATASET_LABEL.get(ds, ds)}\n{ref}", loc="left", fontsize=7.2)
-        cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
-        cb.ax.tick_params(labelsize=6.5, length=2)
+        ax.set_title(DATASET_LABEL.get(ds, ds), loc="left", pad=30)
+        ax.annotate(  # the classical baselines for reference, under the panel title
+            ref,
+            (0.0, 1.0),
+            xycoords="axes fraction",
+            xytext=(0, 4),
+            textcoords="offset points",
+            va="bottom",
+            fontsize=FS_MIN,
+            color=COLOR_MUTED,
+            linespacing=1.25,
+        )
+        # an inset axis keeps the colour bar exactly as tall as the heat map
+        cax = ax.inset_axes([1.035, 0.0, 0.05, 1.0])
+        cb = fig.colorbar(im, cax=cax)
+        cb.ax.tick_params(labelsize=FS_MIN, length=2)
         cb.outline.set_visible(False)
-        cb.set_label(METRIC_LABEL.get(metric, metric), fontsize=6.5)
+        cb.set_label(METRIC_LABEL.get(metric, metric), fontsize=FS_MIN)
     for ax in list(axes.flat)[len(present) :]:
         ax.axis("off")
     fig.tight_layout(h_pad=1.6, w_pad=1.6)
@@ -657,7 +708,7 @@ def figure_lambda(df: pd.DataFrame, metric: str, out: Path, fitted_lambda: float
     if t.empty:
         raise typer.BadParameter("no skewed (lambda != 0) SGT runs in the results")
     fig, axes = plt.subplots(
-        1, 2, figsize=(PAGE_IN, 2.7), gridspec_kw=dict(width_ratios=[1.15, 1])
+        1, 2, figsize=(PAGE_IN, 3.25), gridspec_kw=dict(width_ratios=[1.15, 1])
     )
     # Left: fine grid on the skewed heavy-tailed data (all (p, q) with a lambda sweep).
     ax = axes[0]
@@ -671,13 +722,13 @@ def figure_lambda(df: pd.DataFrame, metric: str, out: Path, fitted_lambda: float
     if fitted_lambda is not None and not fine.empty:
         ax.axvline(fitted_lambda, color=COLOR_FAINT, lw=0.8, ls=(0, (3, 2)))
         ax.annotate(
-            f"fitted λ̂ = {fitted_lambda:g}",
+            rf"fitted $\hat{{\lambda}}$ = {fitted_lambda:g}",
             (fitted_lambda, 1.0),
             xycoords=("data", "axes fraction"),
             xytext=(3, -2),
             textcoords="offset points",
             va="top",
-            fontsize=6.6,
+            fontsize=FS_MIN,
             color=COLOR_MUTED,
         )
     for (p, q), g in fine.groupby(["p", "q"]):
@@ -702,11 +753,20 @@ def figure_lambda(df: pd.DataFrame, metric: str, out: Path, fitted_lambda: float
     ax.axhline(0, color=COLOR_MUTED, lw=0.8)
     ax.set_xlabel("Skew parameter λ of the loss")
     ax.set_ylabel("Change in test MASE vs λ = 0 (%)")
-    ax.set_title("Heavy-tailed, skewed data (increments skewed)", loc="left")
+    ax.set_title("Heavy-tailed, skewed data", loc="left")
     ax.grid(axis="y")
     ax.grid(axis="x", visible=False)
-    if not fine.empty:
-        ax.legend(ncol=2, loc="upper left", bbox_to_anchor=(0.0, 0.93), handlelength=1.6)
+    ax.set_xlim(0.04, 0.96)  # keeps the markers at 0.1 and 0.9 off the frame
+    ax.margins(y=0.08)
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_signed))
+    if not fine.empty:  # under the panel: inside it the legend would cross the fitted-lambda line
+        ax.legend(
+            ncol=2,
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.2),
+            handlelength=1.6,
+            columnspacing=1.4,
+        )
     # Right: the main-grid lambda values on every dataset at (2, 2.5): all harmed.
     ax = axes[1]
     main = t[(t.p == 2.0) & (t.q == 2.5) & (t.lam.isin([0.5, 0.9]))]
@@ -728,15 +788,15 @@ def figure_lambda(df: pd.DataFrame, metric: str, out: Path, fitted_lambda: float
     ax.invert_yaxis()
     ax.axvline(0, color=COLOR_MUTED, lw=0.8)
     ax.set_xlabel("Change in test MASE vs λ = 0 (%)")
-    ax.set_title("λ = 0.5 and 0.9 at p = 2, q = 2.5 (every dataset)", loc="left")
+    ax.set_title("Every dataset, at p = 2, q = 2.5", loc="left")
     ax.grid(axis="y", visible=False)
     ax.set_xscale("symlog", linthresh=10)
-    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:+.0f}"))
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_signed))
     handles = [
         plt.Line2D([], [], marker="o", color=COLOR_SGT_LIGHT, lw=1.3, ms=4, label="λ = 0.5"),
         plt.Line2D([], [], marker="o", color=COLOR_SGT, lw=1.3, ms=4, label="λ = 0.9"),
     ]
-    ax.legend(handles=handles, loc="upper left")
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
     fig.tight_layout(w_pad=2.0)
     return _save(fig, out)
 
@@ -750,7 +810,7 @@ def figure_heads(df: pd.DataFrame, metric: str, out: Path) -> Path:
         or sgt_label(r.sgt_loss_p, r.sgt_loss_q, r.sgt_loss_lambda),
         axis=1,
     )
-    fig, ax = plt.subplots(figsize=(COLUMN_IN, 2.55))
+    fig, ax = plt.subplots(figsize=(COLUMN_IN, 3.3))
     heads = sorted(h.num_heads.unique())
     for cfg, g in h.groupby("cfg"):
         m = g.groupby("num_heads")[metric].mean().reindex(heads)
@@ -789,14 +849,17 @@ def figure_heads(df: pd.DataFrame, metric: str, out: Path) -> Path:
             xytext=(0, 9),
             textcoords="offset points",
             ha="center",
-            fontsize=6.5,
-            color=COLOR_MUTED,
+            fontsize=FS_MIN,
+            color=COLOR_INK,
+            path_effects=[patheffects.withStroke(linewidth=2.2, foreground="white")],
+            zorder=6,
         )
     ax.set_xscale("log", base=2)
+    ax.set_xlim(heads[0] / 1.15, heads[-1] * 1.32)  # room for the label of the last point
     ax.set_xticks(heads)
     ax.set_xticklabels([str(x) for x in heads])
     ax.minorticks_off()
-    ax.set_xlabel("Attention heads (embedding width fixed at 256)")
+    ax.set_xlabel("Attention heads (embedding width 256)")
     ax.set_ylabel(METRIC_LABEL.get(metric, metric))
     ax.grid(axis="y")
     ax.grid(axis="x", visible=False)
@@ -808,12 +871,13 @@ def figure_heads(df: pd.DataFrame, metric: str, out: Path) -> Path:
             marker="o",
             lw=1.6,
             ms=4,
-            label="All losses, mean, 95 % bootstrap CI over seed means",
+            label="Mean of the ten losses, 95 % bootstrap CI",
         ),
         plt.Line2D([], [], color=COLOR_SGT, lw=0.8, alpha=0.7, label="SGT configurations"),
         plt.Line2D([], [], color=COLOR_CLASSICAL, lw=0.8, alpha=0.7, label="Classical losses"),
     ]
-    ax.legend(handles=handles, loc="upper right")
+    # under the panel: inside it the legend covered the curves and a tick label
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.46, -0.2), ncol=1)
     fig.tight_layout()
     return _save(fig, out)
 
@@ -865,8 +929,8 @@ def figure_datasets(data_dir: Path, out: Path, datasets=None, ncols: int = 4) ->
     if not present:
         raise typer.BadParameter(f"no <dataset>.npy arrays in {data_dir}")
     nrows = int(np.ceil(len(present) / ncols))
-    fig = plt.figure(figsize=(PAGE_IN, 2.5 * nrows + 0.3))
-    outer = gridspec.GridSpec(nrows, ncols, figure=fig, hspace=0.7, wspace=0.32)
+    fig = plt.figure(figsize=(PAGE_IN, 2.8 * nrows + 0.3))
+    outer = gridspec.GridSpec(nrows, ncols, figure=fig, hspace=0.6, wspace=0.42)
     zmax = 12.0
     for k, ds in enumerate(present):
         arr = np.load(Path(data_dir) / f"{ds}.npy")
@@ -879,9 +943,11 @@ def figure_datasets(data_dir: Path, out: Path, datasets=None, ncols: int = 4) ->
         ax_s.set_xlim(0, len(seq) - 1)
         ax_s.set_xticks([0, 150, 300])
         ax_s.set_yticks([-2, 0, 2])
-        ax_s.tick_params(labelsize=6.2)
+        ax_s.tick_params(labelsize=FS_MIN, pad=2)
         ax_s.grid(False)
-        ax_s.set_ylabel("value", fontsize=6.4, color=COLOR_MUTED, labelpad=2)
+        first = k % ncols == 0  # axis titles on the first card of a row only
+        if first:
+            ax_s.set_ylabel("value", fontsize=FS_MIN, color=COLOR_MUTED, labelpad=2)
         z = st["increments"] / st["s_hat"]
         z = z[np.abs(z) <= zmax]
         bins = np.linspace(-zmax, zmax, 61)
@@ -895,30 +961,33 @@ def figure_datasets(data_dir: Path, out: Path, datasets=None, ncols: int = 4) ->
         ax_h.set_yscale("log")
         ax_h.set_ylim(1e-5, 1.5)
         ax_h.set_yticks([1e-4, 1e-2, 1])
+        # exponents as plain tick labels: a mathtext superscript would be drawn below 8 pt
+        ax_h.set_yticklabels([f"{MINUS}4", f"{MINUS}2", "0"])
         ax_h.set_xlim(-zmax, zmax)
-        ax_h.set_xticks([-10, -5, 0, 5, 10])
-        ax_h.tick_params(labelsize=6.2)
+        ax_h.set_xticks([-10, 0, 10])
+        ax_h.tick_params(labelsize=FS_MIN, pad=2)
         ax_h.grid(False)
-        ax_h.set_xlabel("one-step increment / ŝ", fontsize=6.4, color=COLOR_MUTED, labelpad=1)
-        ax_h.set_ylabel("density", fontsize=6.4, color=COLOR_MUTED, labelpad=2)
+        ax_h.set_xlabel("increment / ŝ", fontsize=FS_MIN, color=COLOR_MUTED, labelpad=1)
+        if first:
+            ax_h.set_ylabel("log10 density", fontsize=FS_MIN, color=COLOR_MUTED, labelpad=2)
         lam_hat = 0.0 if abs(st["lam"]) < 0.005 else st["lam"]  # no "-0.00" label
         info = (
             f"kurtosis {st['kurtosis']:.0f}, Hill α {st['hill']:.1f}\n"
-            f"fit: λ̂ = {lam_hat:.2f}, q̂ = {st['q']:.2f}"
+            rf"fit: $\hat{{\lambda}}$ = {lam_hat:.2f}, $\hat{{q}}$ = {st['q']:.2f}"
         )
-        ax_s.set_title(DATASET_LABEL.get(ds, ds), loc="left", fontsize=8, pad=22)
+        ax_s.set_title(DATASET_LABEL.get(ds, ds), loc="left", fontsize=FS_LABEL, pad=27)
         ax_s.annotate(
             info,
             (0.0, 1.04),
             xycoords="axes fraction",
             va="bottom",
-            fontsize=6.3,
+            fontsize=FS_MIN,
             color=COLOR_MUTED,
-            linespacing=1.3,
+            linespacing=1.25,
         )
     # Legend in the spare cell (or below the grid when the grid is full).
     handles = [
-        plt.Line2D([], [], color=COLOR_INK, lw=0.8, label="typical sequence (standardised)"),
+        plt.Line2D([], [], color=COLOR_INK, lw=0.8, label="typical sequence"),
         matplotlib.patches.Patch(color=COLOR_FAINT, alpha=0.55, label="one-step increments"),
         plt.Line2D([], [], color=COLOR_SGT, lw=1.1, label="SGT fit (p = 2, σ = ŝ)"),
         plt.Line2D(
@@ -928,7 +997,7 @@ def figure_datasets(data_dir: Path, out: Path, datasets=None, ncols: int = 4) ->
     if len(present) < nrows * ncols:
         ax_l = fig.add_subplot(outer[len(present)])
         ax_l.axis("off")
-        ax_l.legend(handles=handles, loc="center left", fontsize=6.6, handlelength=1.8)
+        ax_l.legend(handles=handles, loc="center left", handlelength=1.8)
     else:
         fig.legend(handles=handles, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.02))
     return _save(fig, out)
@@ -957,7 +1026,9 @@ def figure_loss_family(out: Path) -> Path:
     from skewed_sequences.visualization.visualize_losses import sgt_loss
 
     e = np.linspace(-8, 8, 1601)
-    fig, axes = plt.subplots(1, 3, figsize=(PAGE_IN, 2.35))
+    fig, axes = plt.subplots(
+        1, 3, figsize=(PAGE_IN, 2.75), gridspec_kw=dict(width_ratios=[1, 1, 1.12])
+    )
     qs = [1.3, 2.5, 5.0, 20.0]
     shades = [CMAP_BLUE(x) for x in (0.0, 0.25, 0.5, 0.7)]
     ax = axes[0]
@@ -965,8 +1036,8 @@ def figure_loss_family(out: Path) -> Path:
     for q, col in zip(qs, shades):
         ax.plot(e, sgt_loss(e, 2.0, q, 1.0), color=col, lw=1.2, label=f"q = {q:g}")
     ax.set_title("Tail parameter q (p = 2)", loc="left")
-    ax.set_ylim(0, 12)
-    ax.legend(loc="upper center", ncol=1, handlelength=1.6)
+    ax.set_ylim(0, 14)
+    ax.legend(loc="upper center", ncol=1, handlelength=1.3, labelspacing=0.3, borderpad=0.2)
     ax = axes[1]
     ax.plot(e, 0.5 * e**2, color=COLOR_FAINT, lw=0.9, ls=(0, (3, 1.5)), label="MSE / 2")
     ax.plot(
@@ -979,8 +1050,8 @@ def figure_loss_family(out: Path) -> Path:
     ):
         ax.plot(e, sgt_loss(e, p, 2.5, 1.0), color=col, lw=1.2, ls=ls, label=f"p = {p:g}")
     ax.set_title("Norm exponent p (q = 2.5)", loc="left")
-    ax.set_ylim(0, 12)
-    ax.legend(loc="upper center", ncol=1, handlelength=1.8)
+    ax.set_ylim(0, 14)
+    ax.legend(loc="upper center", ncol=1, handlelength=1.8, labelspacing=0.3, borderpad=0.2)
     for ax in axes[:2]:
         ax.set_xlabel("residual e / ŝ")
         ax.set_ylabel("loss")
@@ -1016,28 +1087,42 @@ def figure_loss_family(out: Path) -> Path:
         k = inside[-1] if len(inside) else len(ep) - 1
         labels.append((ep[k], min(y[k], ymax), name, col))
     # Direct labels: at the right edge for curves that stay in view, at the exit point
-    # for the two that leave through the top.
-    n_exit = 0
-    for x, y, name, col in labels:
-        exits_top = x < ep[-1] - 0.05
-        if exits_top:
-            n_exit += 1
+    # for the two that leave through the top. The right-edge labels are spread apart so
+    # that neighbours never touch (Huber and SGT (2, 2.5) end 0.1 apart; Tukey ends on the axis).
+    gap = 0.21  # one line of 8 pt text in units of the y axis
+    edge = sorted((lab for lab in labels if lab[0] >= ep[-1] - 0.05), key=lambda lab: lab[1])
+    ypos = [max(lab[1], 0.09) for lab in edge]
+    for i in range(1, len(ypos)):
+        ypos[i] = max(ypos[i], ypos[i - 1] + gap)
+    for (x, y, name, col), yl in zip(edge, ypos):
         ax.annotate(
             name,
             (x, y),
-            xytext=(3, -8 - 9 * (n_exit - 1) if exits_top else 0),
+            xytext=(x + 0.35, yl),
+            textcoords="data",
+            ha="left",
+            va="center",
+            fontsize=FS_MIN,
+            color=col,
+            annotation_clip=False,
+        )
+    exits = [lab for lab in labels if lab[0] < ep[-1] - 0.05]
+    for n, (x, y, name, col) in enumerate(exits):
+        ax.annotate(
+            name,
+            (x, y),
+            xytext=(5, -7 - 10.5 * n),
             textcoords="offset points",
             ha="left",
             va="center",
-            fontsize=6.2,
+            fontsize=FS_MIN,
             color=col,
         )
     ax.set_xlabel("residual |e| / ŝ")
-    ax.set_ylabel("gradient magnitude, = 1 at |e| = ŝ")
-    ax.set_title("Gradient of every loss used here", loc="left")
-    ax.set_xlim(0, 8)
+    ax.set_ylabel("gradient, scaled to 1 at |e| = ŝ")
+    ax.set_title("Gradient of every loss", loc="left")
     ax.set_ylim(0, ymax)
-    ax.set_xlim(0, 9.6)
+    ax.set_xlim(0, 8)
     ax.set_xticks([0, 2, 4, 6, 8])
     ax.grid(axis="y")
     ax.grid(axis="x", visible=False)

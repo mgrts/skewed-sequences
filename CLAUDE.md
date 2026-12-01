@@ -49,7 +49,7 @@ Everything is driven through a single `skseq` Typer CLI.
   `results_figures.py` (`skseq figures summary|losses|grid|lambda-effect|heads|loss-family|
   datasets|tukey-curves|tables|all`: the paper's figures and tables from
   `experiment_results.csv` (+ optional `<dataset>.npy` arrays and an MLflow per-epoch CSV);
-  PDF + 300 dpi PNG, Helvetica Neue, BCa bootstrap 95 % CIs and exact permutation p (`stats.py`), MASE headline; SGT anchors
+  PDF + 300 dpi PNG, Arial with no text below 8 pt (the journals' figure rule; `FS_MIN`), BCa bootstrap 95 % CIs and exact permutation p (`stats.py`), MASE headline; SGT anchors
   `(2,2.5) (1.5,2.5) (2,20) (1,20)` (written 12 Sep 2026 after the synthetic and head-study runs,
   before the real-data runs; pre-specified on the real series only) + best-of-grid; `tables` also
   writes the RMSSE table (`best_test_rmse / best_test_naive_rmse`) when the naive RMSE is logged, the
